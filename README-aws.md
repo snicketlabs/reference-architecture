@@ -1,9 +1,3 @@
-<!---
-title: Snicket Labs Reference Architecture - AWS
-folder: "Technical Documentation"
-status: 2
--->
-
 # Snicket Labs Reference Architecture - AWS
 
 ## Overview
@@ -31,16 +25,20 @@ A Terraform-based reference architecture for deploying the Snicket Labs system o
 
 This reference architecture deploys a complete AWS infrastructure stack including:
 
-- **Amazon EKS Cluster** - Managed Kubernetes service with auto-scaling node groups
-- **VPC & Networking** - Secure network foundation with public/private subnets
-- **RDS Databases** - Managed relational database services
-- **S3 Storage** - Object storage with encryption and versioning
-- **IAM Roles & Policies** - Least-privilege access controls
-- **Load Balancer Controller** - AWS Application Load Balancer integration
+- **Amazon EKS Cluster** - Managed Kubernetes in EKS Auto Mode, where AWS provisions and scales the nodes. There are no managed node groups to size
+- **VPC & Networking** - Public and private subnets across two availability zones, a single NAT gateway for outbound traffic, and an S3 gateway endpoint
+- **RDS PostgreSQL** - Managed PostgreSQL, Multi-AZ by default
+- **S3 Storage** - Object storage with public access blocked and CORS for the application URL, encrypted at rest with S3's default encryption
+- **IAM Roles & Policies** - Least-privilege access controls, using IAM roles for service accounts (IRSA)
+- **Load Balancing** - An Application Load Balancer from EKS Auto Mode's built-in load balancer controller
 - **KEDA** - Event-driven autoscaler for Kubernetes workloads
 - **Monitoring & Logging** - CloudWatch integration and observability stack
 
 The platform chart runs its jobs on GoodJob, which keeps its queue in RDS. There is no shared storage (EFS).
+
+![AWS infrastructure built by the reference architecture: a VPC across two availability zones, an Application Load Balancer in the public subnets (the default), EKS Auto Mode nodes and RDS PostgreSQL in the private subnets, a single NAT gateway, and an S3 gateway endpoint](./docs/images/aws-infrastructure.svg)
+
+Everything that runs sits in the private subnets. By default the load balancer is the only thing in the public subnets; with `load_balancer_type = "internal"` it moves into the private subnets too, and nothing outside the VPC (or what you have peered or VPN'd to it) can reach it. See [Load balancer exposure](#load-balancer-exposure). Outbound traffic leaves through one NAT gateway, so if its availability zone has an outage, outbound connections stop until it recovers. S3 traffic uses the gateway endpoint and does not pass through the NAT gateway. The database keeps a synchronous standby in the second zone.
 
 ## Prerequisites
 
@@ -61,7 +59,7 @@ This reference architecture requires the following provider versions (as defined
 | **Terraform** | `>= 1.13` | Infrastructure as Code platform |
 | **AWS** | `>= 5.70` | AWS resource management and EKS/VPC/RDS operations |
 | **Kubernetes** | `>= 2.20` | EKS cluster management and resource provisioning |
-| **Helm** | `>= 2.9` | Kubernetes package management (Load Balancer Controller) |
+| **Helm** | `>= 2.9` | Kubernetes package management (KEDA, secrets sync) |
 | **Random** | `>= 3.1` | Secure random value generation for resources |
 
 These versions ensure compatibility with all infrastructure modules and provide access to the latest AWS EKS features and security improvements.
