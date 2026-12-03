@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" style="color:#0c1a3d" viewBox="0 0 1200 700" width="1200" height="700" role="img" aria-label="AWS infrastructure: one VPC across two availability zones; an ALB in the public subnets sends traffic to EKS Auto Mode nodes in the private subnets; RDS PostgreSQL is Multi-AZ with a standby in the second zone; a single NAT gateway carries outbound traffic; S3 is reached through a gateway endpoint; EKS control plane, Secrets Manager, ACM, IAM and CloudWatch are regional services.">
+<style>
+.b { fill: #fffff0; stroke: rgba(12,26,61,0.5); stroke-width: 1.25; }
+.b-tint { fill: rgba(140,210,255,0.25); stroke: rgba(12,26,61,0.5); stroke-width: 1.25; }
+.b-match { fill: rgba(87,205,138,0.30); stroke: rgba(12,26,61,0.5); stroke-width: 1.25; }
+.b-sl { fill: rgba(140,210,255,0.35); stroke: #1f6fb2; stroke-width: 1.25; }
+.b-opt { fill: none; stroke: rgba(12,26,61,0.5); stroke-width: 1.25; stroke-dasharray: 5 4; }
+.zone { fill: none; stroke: rgba(12,26,61,0.5); stroke-width: 1.25; }
+.zone-d { fill: none; stroke: rgba(12,26,61,0.25); stroke-width: 1.25; stroke-dasharray: 6 5; }
+.zone-fill { fill: rgba(140,210,255,0.25); stroke: none; }
+.t { fill: currentColor; font-family: Inter, Helvetica, Arial, sans-serif; font-size: 13px; font-weight: 600; }
+.ts { fill: currentColor; font-family: Inter, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 500; opacity: 0.8; }
+.tm { fill: currentColor; font-family: Menlo, monospace; font-size: 11.5px; opacity: 0.85; }
+.tz { fill: currentColor; font-family: Inter, Helvetica, Arial, sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 0.01em; opacity: 0.75; }
+.tl { fill: currentColor; font-family: Inter, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 500; }
+.tl-sl { fill: #1f6fb2; font-family: Inter, Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 600; }
+.a { fill: none; stroke: currentColor; stroke-width: 1.5; }
+.a-opt { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 5 4; }
+.a-sl { fill: none; stroke: #1f6fb2; stroke-width: 1.75; }
+.a-sl-opt { fill: none; stroke: #1f6fb2; stroke-width: 1.75; stroke-dasharray: 5 4; }
+.head { fill: currentColor; }
+.head-sl { fill: #1f6fb2; }
+</style>
+<rect width="1200" height="700" fill="#fffff0"/>
+      <defs>
+        <marker id="bh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="bhs" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-sl" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+
+      <rect class="b" x="330" y="16" width="240" height="50" rx="14"/>
+      <text class="t" x="450" y="37" text-anchor="middle">Internet</text>
+      <text class="ts" x="450" y="54" text-anchor="middle">your users, Snicket Labs endpoints</text>
+
+      <rect class="zone" x="20" y="96" width="1160" height="590" rx="28"/>
+      <text class="tz" x="38" y="118">AWS region · us-east-1 by default</text>
+
+      <rect class="zone-fill" x="40" y="140" width="780" height="526" rx="24"/>
+      <rect class="zone" x="40" y="140" width="780" height="526" rx="24"/>
+      <text class="tz" x="56" y="162">VPC <tspan class="tm" style="opacity:1">10.25.0.0/16</tspan></text>
+
+      <rect class="b" x="380" y="124" width="140" height="36" rx="12"/>
+      <text class="t" x="450" y="147" text-anchor="middle">Internet gateway</text>
+      <path class="a" d="M450 66 V122" marker-start="url(#bh)" marker-end="url(#bh)"/>
+
+      <!-- AZ columns -->
+      <rect class="zone-d" x="60" y="172" width="360" height="478" rx="18"/>
+      <text class="tz" x="76" y="192">Availability zone a</text>
+      <rect class="zone-d" x="440" y="172" width="360" height="478" rx="18"/>
+      <text class="tz" x="456" y="192">Availability zone b</text>
+
+      <!-- Public row -->
+      <rect class="b-tint" x="70" y="202" width="340" height="140" rx="14" style="fill-opacity:0.6"/>
+      <text class="ts" x="82" y="220">Public subnet /20</text>
+      <rect class="b-tint" x="450" y="202" width="340" height="140" rx="14" style="fill-opacity:0.6"/>
+      <text class="ts" x="462" y="220">Public subnet /20</text>
+
+      <rect class="b" x="120" y="230" width="620" height="44" rx="14"/>
+      <text class="t" x="430" y="249" text-anchor="middle">Application Load Balancer (EKS Auto Mode controller)</text>
+      <text class="ts" x="430" y="265" text-anchor="middle">internet-facing or internal · ACM certificate · allowed CIDRs, 0.0.0.0/0 by default</text>
+      <path class="a" d="M450 160 V228" marker-end="url(#bh)"/>
+
+      <rect class="b" x="170" y="290" width="220" height="40" rx="12"/>
+      <text class="t" x="280" y="308" text-anchor="middle">NAT gateway</text>
+      <text class="ts" x="280" y="323" text-anchor="middle">one only, in zone a</text>
+
+      <!-- Private row -->
+      <rect class="b-tint" x="70" y="358" width="340" height="282" rx="14" style="fill-opacity:0.35"/>
+      <text class="ts" x="82" y="376">Private subnet /20</text>
+      <rect class="b-tint" x="450" y="358" width="340" height="282" rx="14" style="fill-opacity:0.35"/>
+      <text class="ts" x="462" y="376">Private subnet /20</text>
+
+      <rect class="b-match" x="80" y="400" width="320" height="70" rx="14"/>
+      <text class="t" x="96" y="424">EKS Auto Mode nodes</text>
+      <text class="ts" x="96" y="442">system and general-purpose pools</text>
+      <text class="ts" x="96" y="458">sized by Auto Mode, no GPU</text>
+      <rect class="b-match" x="460" y="400" width="300" height="70" rx="14"/>
+      <text class="t" x="476" y="424">EKS Auto Mode nodes</text>
+      <text class="ts" x="476" y="442">platform pods, KEDA, Distr agent</text>
+      <text class="ts" x="476" y="458">EBS volumes for monitoring</text>
+
+      <rect class="b-tint" x="80" y="530" width="320" height="64" rx="14"/>
+      <text class="t" x="96" y="554">RDS PostgreSQL 17 · primary</text>
+      <text class="ts" x="96" y="572">db.t3.small default, 20 to 100 GB, 30-day backups</text>
+      <rect class="b-opt" x="460" y="530" width="300" height="64" rx="14"/>
+      <text class="t" x="476" y="554">RDS standby</text>
+      <text class="ts" x="476" y="572">Multi-AZ unless minimal_db_config</text>
+
+      <!-- Flows -->
+      <path class="a" d="M150 274 V398" marker-end="url(#bh)"/>
+      <path class="a" d="M620 274 V398" marker-end="url(#bh)"/>
+      <text class="tl" x="628" y="372">HTTPS to web pods</text>
+
+      <path class="a" d="M300 400 V332" marker-end="url(#bh)"/>
+      <text class="tl" x="308" y="372">egress</text>
+      <path class="a-sl" d="M170 310 H50 V150 H378" marker-end="url(#bhs)"/>
+      <text class="tl-sl" x="64" y="144">outbound only</text>
+
+      <path class="a" d="M240 470 V528" marker-end="url(#bh)"/>
+      <text class="tl" x="248" y="504">5432, TLS</text>
+      <path class="a-opt" d="M400 562 H458" marker-end="url(#bh)"/>
+      <text class="tl" x="429" y="614" text-anchor="middle">sync replication</text>
+
+      <!-- S3 endpoint -->
+      <rect class="b" x="784" y="422" width="72" height="46" rx="12"/>
+      <text class="ts" x="820" y="441" text-anchor="middle" style="opacity:1">S3</text>
+      <text class="ts" x="820" y="457" text-anchor="middle" style="opacity:1">endpoint</text>
+      <path class="a" d="M760 445 H782" marker-end="url(#bh)"/>
+      <path class="a" d="M856 445 H878" marker-end="url(#bh)"/>
+
+      <!-- Regional services -->
+      <text class="tz" x="880" y="132">Regional services</text>
+      <rect class="b" x="880" y="142" width="280" height="60" rx="14"/>
+      <text class="t" x="896" y="166">EKS control plane</text>
+      <text class="ts" x="896" y="184">k8s 1.36 · public and private endpoint</text>
+      <rect class="b" x="880" y="214" width="280" height="56" rx="14"/>
+      <text class="t" x="896" y="237">Secrets Manager</text>
+      <text class="ts" x="896" y="254">synced into the cluster by CSI driver</text>
+      <rect class="b" x="880" y="282" width="280" height="50" rx="14"/>
+      <text class="t" x="896" y="303">ACM</text>
+      <text class="ts" x="896" y="320">TLS certificate for the ALB</text>
+      <rect class="b-tint" x="880" y="414" width="280" height="62" rx="14"/>
+      <text class="t" x="896" y="438">S3 · &lt;env&gt;-primary</text>
+      <text class="ts" x="896" y="456">CORS for the app URL, public access blocked</text>
+      <rect class="b" x="880" y="500" width="280" height="62" rx="14"/>
+      <text class="t" x="896" y="524">IAM (IRSA roles)</text>
+      <text class="ts" x="896" y="542">app service account, Grafana, CSI</text>
+      <rect class="b" x="880" y="574" width="280" height="62" rx="14"/>
+      <text class="t" x="896" y="598">CloudWatch Logs</text>
+      <text class="ts" x="896" y="616">control plane and RDS logs, 30 days</text>
+    </svg>
