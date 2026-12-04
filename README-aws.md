@@ -74,6 +74,16 @@ Your AWS credentials must have permissions for:
 - RDS instance management
 - CloudWatch and logging services
 
+#### Check your permissions before you start
+
+Run `scripts/check-aws-permissions.sh` with the credentials you will deploy with. It asks IAM to simulate the create, delete and tag actions the state bucket and the environment need, without creating anything:
+
+```bash
+AWS_PROFILE=<your-profile> ./scripts/check-aws-permissions.sh
+```
+
+It prints `True: continue`, or `False: you need these permissions` followed by each missing action. The check itself needs `iam:SimulatePrincipalPolicy` (and `iam:GetRole` when using SSO or an assumed role). Actions are simulated against `Resource: "*"`, so a policy scoped to specific resources can be reported as missing.
+
 **We recommend using AWS SSO IAM roles rather than IAM users using static credentials**
 
 Please see comments in `main.tf` if you choose to use static credentials as a user instead of iam roles for AWS EKS authentication.
