@@ -46,9 +46,18 @@ Before using this reference architecture, ensure you have:
 
 - **AWS CLI** (v2.0+) configured with appropriate permissions
 - **Terraform** (v1.13+) installed
-- **kubectl** for Kubernetes cluster management
+- **kubectl** (v1.35+, within one minor version of the cluster) for Kubernetes cluster management
 - **Helm** (v3.0+) for package management
 - **Git** for version control
+
+Check them with `scripts/check-prerequisites.sh`. It prints `True: continue`, or
+lists what is missing or too old along with the commands to install or upgrade
+it on your machine (macOS with Homebrew, or Linux). It prints the commands but
+never runs them:
+
+```bash
+./scripts/check-prerequisites.sh
+```
 
 ### Provider Version Requirements
 
