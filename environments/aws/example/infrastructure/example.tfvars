@@ -1,5 +1,4 @@
-# For internal use, customers should refer to small.tf/medium.tf/large.tf 
-env_name               = "example" # use your company name here
+# For internal use. Customers should start from ../example.tfvars (see README-aws.md).
 env_id                 = "example" # use your company name here
 env_use                = "test"
 env_region             = "us1"
