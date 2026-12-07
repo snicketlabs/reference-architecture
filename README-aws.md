@@ -49,6 +49,7 @@ Before using this reference architecture, ensure you have:
 - **kubectl** (v1.35+, within one minor version of the cluster) for Kubernetes cluster management
 - **Helm** (v3.0+) for package management
 - **Git** for version control
+- **jq** for the secret and output commands in the Quick Start
 
 Check them with `scripts/check-prerequisites.sh`. It prints `True: continue`, or
 lists what is missing or too old along with the commands to install or upgrade
@@ -58,6 +59,29 @@ never runs them:
 ```bash
 ./scripts/check-prerequisites.sh
 ```
+
+### Setting up the AWS CLI
+
+Every command in this guide uses whichever AWS credentials and region your shell
+points at. If you have not used the AWS CLI with this account before, follow
+AWS's own guides first:
+
+- [Install the AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)
+- [Configure it for IAM Identity Center (SSO)](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html) — recommended
+- [Configure it with access keys](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-files.html) — if you cannot use SSO
+
+Then, in every terminal you deploy from, select the profile and region before
+running anything else:
+
+```bash
+export AWS_PROFILE=<your-profile>   # the profile name from ~/.aws/config
+export AWS_REGION=<your-region>     # e.g. eu-west-2; use the same region throughout
+aws sso login                       # only if the profile uses SSO
+aws sts get-caller-identity         # confirms which account and role you are using
+```
+
+If `aws sts get-caller-identity` shows the wrong account, stop and fix the
+profile: Terraform will create resources wherever these credentials point.
 
 ### Provider Version Requirements
 
@@ -142,31 +166,70 @@ Recommended actions:
 
 ## Quick Start
 
+The deployment happens in this order. Each step below says which directory to
+run it from; every path is relative to the root of the repository.
+
+- Create a state bucket (`initial-state/aws/`) — once per account
+- Create your environment directory (`environments/aws/your-company-name/infrastructure/`)
+- Apply it in **two stages**: AWS infrastructure first, then the Kubernetes resources
+- Read the outputs and send them to us
+
 1. **Clone the repository**
    ```bash
    git clone https://github.com/snicketlabs/reference-architecture.git
    cd reference-architecture
    ```
 
-2. **Create environment directory**
+   > **Keeping the Terraform in your own repository?** The example only refers to
+   > modules by their full git URL, so its directories can be copied anywhere
+   > without breaking. From the root of this repository, with `YOUR_REPO` set to
+   > the root of your own:
+   >
+   > ```bash
+   > YOUR_REPO=~/src/your-infra-repo
+   > mkdir -p "$YOUR_REPO/snicketlabs/state" "$YOUR_REPO/snicketlabs/infrastructure"
+   > cp -R initial-state/aws/example/.                 "$YOUR_REPO/snicketlabs/state/"
+   > cp -R environments/aws/example/infrastructure/.   "$YOUR_REPO/snicketlabs/infrastructure/"
+   > cp scripts/check-prerequisites.sh scripts/check-aws-permissions.sh "$YOUR_REPO/snicketlabs/"
+   > ```
+   >
+   > Then follow the steps below in those directories instead of the ones named.
+
+2. **Create the state bucket**
+
+   Bring your own remote state store, or create an S3 bucket for it from
+   `initial-state/aws/`. Full detail is in [Terraform State](./docs/terraform-state.md); in short:
+
+   ```bash
+   cd initial-state/aws
+   cp -r example your-company-name
+   cd your-company-name
+   vim main.tf        # set a globally unique bucket name
+   vim providers.tf   # replace "select-region" with your region, e.g. eu-west-2
+   terraform init
+   terraform apply
+   cd ../../..        # back to the repository root
+   ```
+
+3. **Create environment directory**
    ```bash
    mkdir -p environments/aws/your-company-name
    cp -r environments/aws/example/infrastructure environments/aws/your-company-name/infrastructure
    cd environments/aws/your-company-name/infrastructure
    ```
 
-3. **Configure variables**
+4. **Configure variables**
+
+   Run these from `environments/aws/your-company-name/infrastructure/`, where the previous step left you:
    ```bash
-   # Edit the  an example .tfvars file with your specific values
+   # Copy the example .tfvars file and edit it with your specific values
    cp ../../example/example.tfvars your-company-name.tfvars
    vim your-company-name.tfvars
    # Edit the backend.tf to use your state bucket and statefile
    vim backend.tf
    ```
 
-4. **Configure backend and remote state**
-
-   Bring your own remote state store or see [Terraform State](./docs/terraform-state.md) to create an S3 bucket to use, or provide an existing S3 bucket.
+5. **Configure backend and remote state**
 
    Edit `environments/aws/your-company-name/infrastructure/backend.tf` to use your state bucket and statefile:
    ```hcl
@@ -181,9 +244,17 @@ Recommended actions:
    }
    ```
 
-5. **Initialize and deploy**
+6. **Initialize and deploy**
 
-   This architecture manages both AWS resources and Kubernetes resources (storage classes, ingress, KEDA) in a single Terraform configuration. On first deployment the Kubernetes provider cannot authenticate until the EKS cluster exists, so a **two-stage apply** is required.
+   > **This is a two-stage apply.** A single `terraform apply` on a new
+   > environment fails. This architecture manages both AWS resources and
+   > Kubernetes resources (storage classes, ingress, KEDA) in a single Terraform
+   > configuration, and the Kubernetes provider cannot authenticate until the EKS
+   > cluster exists. Stage 1 creates the cluster; stage 2 creates everything
+   > inside it. Later applies, once both stages have run, are a single
+   > `terraform apply -var-file="your-company-name.tfvars"`.
+
+   Run all of this from `environments/aws/your-company-name/infrastructure/`.
 
    **Stage 1 — AWS infrastructure** (EKS cluster, VPC, RDS, S3, IAM):
 
@@ -201,15 +272,68 @@ Recommended actions:
      -target=module.application-secrets
    ```
 
-   **Update kubeconfig** so subsequent steps can reach the cluster:
+   **Between the stages — create the two hand-made secrets.** Stage 2 installs
+   the secret sync, which waits for `snicketlabs-docker-secret` and
+   `snicketlabs-honeybadger-secret` to exist in AWS Secrets Manager. If either is
+   missing, the sync pod never starts and stage 2 fails after about ten minutes
+   with `timed out waiting for the condition`. We send you the registry
+   credentials and the Honeybadger API key securely; create both now, in the
+   same account and region as the cluster. These commands need
+   [`jq`](https://jqlang.org/download/):
+
    ```bash
-   aws eks update-kubeconfig --region <your-region> --name <your-env-name>
+   read -r  -p "Registry username: "   REG_USER
+   read -rs -p "Registry token: "      REG_TOKEN;  echo
+   read -rs -p "Honeybadger API key: " HB_API_KEY; echo
+
+   aws secretsmanager create-secret --region "$AWS_REGION" \
+     --name snicketlabs-docker-secret \
+     --description "registry.snicketlabs.io pull credentials (dockerconfigjson)" \
+     --secret-string "$(jq -cn --arg u "$REG_USER" --arg p "$REG_TOKEN" \
+       '{auths:{"registry.snicketlabs.io":{username:$u,password:$p,auth:("\($u):\($p)"|@base64)}}}')"
+
+   aws secretsmanager create-secret --region "$AWS_REGION" \
+     --name snicketlabs-honeybadger-secret \
+     --description "Honeybadger API key" \
+     --secret-string "$HB_API_KEY"
    ```
 
-   **Stage 2 — Kubernetes resources** (storage classes, ingress, KEDA):
+   Keep these names. `hand_created_secret_names` in `main.tf` grants the sync
+   read access to exactly these two, and `module.secret_provider_classes` reads
+   them by the same names; leave both as they are for a quick start. More detail
+   in [Manually created secrets](#prerequisites-manually-created-secrets).
+
+   **Stage 2 — Kubernetes resources** (secret sync, storage classes, ingress, KEDA):
    ```bash
    terraform apply -var-file="your-company-name.tfvars"
    ```
+
+   Terraform reaches the cluster with its own credentials, so neither stage needs
+   a kubeconfig. To use `kubectl` yourself afterwards, add the cluster to your
+   kubeconfig. The cluster name is in the Terraform outputs (this also uses `jq`;
+   without it, look for `cluster_name` in `terraform output eks_cluster_details`):
+   ```bash
+   aws eks update-kubeconfig --region "$AWS_REGION" \
+     --name "$(terraform output -json eks_cluster_details | jq -r .cluster_name)"
+   kubectl get nodes
+   ```
+
+7. **Read the outputs**
+
+   The outputs hold the names and endpoints the platform is installed against.
+   Run these from the same directory:
+
+   ```bash
+   terraform output                                   # list every output
+   terraform output active_storage_bucket_name        # read one
+   terraform output -json > platform-outputs.json     # everything, as a file to send us
+   ```
+
+   `platform-outputs.json` contains names, endpoints and identifiers, not
+   secrets, and is what we ask for to prepare your installation. See
+   [Assisted self-managed deployment](https://portal.snicketlabs.io/docs/platform/distr).
+   Plain `terraform output` shows `database_username` as `<sensitive>`; the
+   `-json` form includes it.
 
 > **Sizing, state, and autoscaling:** see [Deployment Sizing Options](./docs/deployment-sizing.md), [Terraform State](./docs/terraform-state.md), and [Event Driven Autoscaling (KEDA)](./docs/keda.md).
 
@@ -255,28 +379,29 @@ See the [chart source and README](https://github.com/snicketlabs/helm-charts/tre
 
 ## Prerequisites: Manually created secrets 
 
-You **must** manually create both the honeybadger and docker secrets in AWS Secrets Manager. 
+You **must** create two secrets in AWS Secrets Manager by hand, after the
+stage 1 apply and before stage 2. The [Quick Start](#quick-start) has the
+commands. Snicket Labs sends you the values securely.
 
-1. Creating a secret in AWS Secrets Manager with your docker auth token called `snicketlabs-docker-secret`
+| Secret | Contents |
+|---|---|
+| `snicketlabs-docker-secret` | Pull credentials for `registry.snicketlabs.io`, as a complete `.dockerconfigjson` document: `{"auths":{"registry.snicketlabs.io":{"username":…,"password":…,"auth":…}}}`, where `auth` is base64 of `username:password` |
+| `snicketlabs-honeybadger-secret` | The Honeybadger API key as plain text, not JSON |
 
-```bash
-aws secretsmanager create-secret \
---name snicketlabs-docker-secret \
---description "Docker Hub credentials (dockerconfigjson)" \
---region ${your-region} \
---add-replica-regions Region=${your-replicate-region} \
---secret-string $SECRET_JSON
-```
-2. Creating a secret in AWS Secrets Manager with your Honeybadger API token. This value will be provided securely by Snicket Labs to you.
+Create them in the region the cluster runs in. Check the docker secret has the
+right shape with:
 
 ```bash
-aws secretsmanager create-secret \
---name snicketlabs-honeybadger-secret \
---description "Honeybadger api secret" \
---region ${your-region} \
---add-replica-regions Region=${your-replicate-region} \
---secret-string $SECRET_API_KEY
+aws secretsmanager get-secret-value --region "$AWS_REGION" \
+  --secret-id snicketlabs-docker-secret --query SecretString --output text | jq '.auths|keys'
 ```
+
+which should print `["registry.snicketlabs.io"]`.
+
+If you use other names, change them in both places in `main.tf`:
+`hand_created_secret_names` on `module.eks`, which grants read access, and
+`docker_secret_name` / `honeybadger_secret_name` on
+`module.secret_provider_classes`, which reads them.
 
 The secret sync turns these, and the secrets Terraform creates, into the
 Kubernetes Secrets the platform chart reads: `api-secrets`,

@@ -1,9 +1,3 @@
-<!---
-title: Terraform State
-folder: "Technical Documentation"
-status: 2
--->
-
 # Terraform State
 
 It's recommended you use a suitable [remote state](https://developer.hashicorp.com/terraform/language/state/remote) data store with Terraform.
@@ -33,11 +27,15 @@ initial-state/aws/your-company/
 cd initial-state/aws
 cp -r example your-company
 cd your-company
-# Edit bucket name
-vim main.tf
+vim main.tf        # set a globally unique bucket name
+vim providers.tf   # replace "select-region" with your region, e.g. eu-west-2
 terraform init
 terraform apply
 ```
+
+The region in `providers.tf` is where the bucket is created, and the `region` in the
+environment's `backend.tf` must match it. The example ships with `select-region`, which
+is not a real region, so `terraform apply` fails with `invalid AWS Region` until you set it.
 
 Then point the environment's `backend.tf` at the bucket:
 
