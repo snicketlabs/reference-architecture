@@ -112,8 +112,14 @@ module "eks" {
 }
 
 module "ingress_resources" {
-  source           = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-ingress-resources/v1.0.6"
+  source           = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-ingress-resources/v2.0.0"
   eks_cluster_name = module.eks.eks_cluster_name
+
+  # The ingress class and load balancer group are named "snicketlabs-alb".
+  # Deployments created before this module's v2.0.0 used "match-alb": keep that
+  # name when upgrading, or the load balancer is replaced and its DNS name
+  # changes. See "Upgrading from match-alb" in README-aws.md.
+  # ingress_class_name = "match-alb"
 
   # Who can reach Match. These default to a public deployment: an
   # internet-facing load balancer open to everyone. See "Load balancer exposure"

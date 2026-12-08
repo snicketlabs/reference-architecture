@@ -633,6 +633,20 @@ wrong one if the platform should only be reachable from your own networks.
 | `load_balancer_ip_ranges` | `["0.0.0.0/0"]` | The CIDRs written into the load balancer's security group. Narrow this to your own egress ranges to keep the platform on the internet but reachable only from your offices, VPN or proxy. |
 | `snicket_labs_remote_lb_access` | `true` | Adds the Snicket Labs support address to that security group. |
 
+### Upgrading from match-alb
+
+Deployments created before the ingress module's v2.0.0 named the ingress class
+and load balancer group `match-alb`; new deployments use `snicketlabs-alb`.
+Renaming them on a running cluster creates a new load balancer with a new DNS
+name. If your deployment already exists, keep the old name when you take this
+version by uncommenting this line in `module "ingress_resources"`:
+
+```hcl
+ingress_class_name = "match-alb"
+```
+
+The `ingress_class_name` output, and the chart's `ingress.className`, follow it.
+
 ### Restricting access to your own networks
 
 ```hcl
