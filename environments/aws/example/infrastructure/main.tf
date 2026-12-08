@@ -83,8 +83,10 @@ module "eks" {
 
   # The Secrets Manager entries you create by hand (see README-aws.md). The
   # secret sync's IAM role may read only these, so they must match the names
-  # passed to secret_provider_classes below.
-  hand_created_secret_names = ["snicketlabs-docker-secret", "snicketlabs-honeybadger-secret"]
+  # passed to secret_provider_classes below. Only the Honeybadger key: under
+  # Distr the agent brings its own registry credentials. For a plain helm
+  # install, add "snicketlabs-docker-secret" here too.
+  hand_created_secret_names = ["snicketlabs-honeybadger-secret"]
 
   # False for the stage-1 apply only: these addons are Deployments terraform
   # waits on, and they need compute to become healthy. See the Quick Start in
@@ -191,7 +193,7 @@ module "application-secrets" {
 }
 
 module "secret_provider_classes" {
-  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks-secret-provider-classes/v1.0.5"
+  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks-secret-provider-classes/v1.0.6"
 
   depends_on = [module.eks]
   enabled    = true
@@ -210,8 +212,17 @@ module "secret_provider_classes" {
   k8s_owning_user_secret_name = "owning-user-credentials"
   k8s_rds_pg_secret_name      = "postgres-credentials"
 
-  # The hand-created Secrets Manager entries; tf-dt-eks grants access by name.
-  docker_secret_name      = "snicketlabs-docker-secret"
+  chart_version = "0.6.0"
+
+  # No dockerconfig Secret: the platform is installed by the Distr agent, which
+  # injects its own pull secret for registry.snicketlabs.io. For a plain helm
+  # install instead, set docker_enabled = true, set
+  # docker_secret_name = "snicketlabs-docker-secret", and add that name to
+  # hand_created_secret_names on module.eks.
+  docker_enabled = false
+
+  # The hand-created Honeybadger key; tf-dt-eks grants access by name. Set
+  # honeybadger_enabled = false to run without error tracking and skip it.
   honeybadger_secret_name = "snicketlabs-honeybadger-secret"
 
   api_secret_name    = module.application-secrets.api_secret_name

@@ -49,7 +49,7 @@ Before using this reference architecture, ensure you have:
 - **kubectl** (v1.35+, within one minor version of the cluster) for Kubernetes cluster management
 - **Helm** (v3.0+) for package management
 - **Git** for version control
-- **jq** for the secret and output commands in the Quick Start
+- **jq** for the output commands in the Quick Start
 
 Check them with `scripts/check-prerequisites.sh`. It prints `True: continue`, or
 lists what is missing or too old along with the commands to install or upgrade
@@ -272,25 +272,15 @@ run it from; every path is relative to the root of the repository.
      -target=module.application-secrets
    ```
 
-   **Between the stages — create the two hand-made secrets.** Stage 2 installs
-   the secret sync, which waits for `snicketlabs-docker-secret` and
-   `snicketlabs-honeybadger-secret` to exist in AWS Secrets Manager. If either is
-   missing, the sync pod never starts and stage 2 fails after about ten minutes
-   with `timed out waiting for the condition`. We send you the registry
-   credentials and the Honeybadger API key securely; create both now, in the
-   same account and region as the cluster. These commands need
-   [`jq`](https://jqlang.org/download/):
+   **Between the stages — create the Honeybadger secret.** Stage 2 installs the
+   secret sync, which waits for `snicketlabs-honeybadger-secret` to exist in AWS
+   Secrets Manager. If it is missing, the sync pod never starts and stage 2 fails
+   after about ten minutes with `timed out waiting for the condition`. We send
+   you the Honeybadger API key securely; create the secret now, in the same
+   account and region as the cluster:
 
    ```bash
-   read -r  -p "Registry username: "   REG_USER
-   read -rs -p "Registry token: "      REG_TOKEN;  echo
    read -rs -p "Honeybadger API key: " HB_API_KEY; echo
-
-   aws secretsmanager create-secret --region "$AWS_REGION" \
-     --name snicketlabs-docker-secret \
-     --description "registry.snicketlabs.io pull credentials (dockerconfigjson)" \
-     --secret-string "$(jq -cn --arg u "$REG_USER" --arg p "$REG_TOKEN" \
-       '{auths:{"registry.snicketlabs.io":{username:$u,password:$p,auth:("\($u):\($p)"|@base64)}}}')"
 
    aws secretsmanager create-secret --region "$AWS_REGION" \
      --name snicketlabs-honeybadger-secret \
@@ -298,10 +288,17 @@ run it from; every path is relative to the root of the repository.
      --secret-string "$HB_API_KEY"
    ```
 
-   Keep these names. `hand_created_secret_names` in `main.tf` grants the sync
-   read access to exactly these two, and `module.secret_provider_classes` reads
-   them by the same names; leave both as they are for a quick start. More detail
-   in [Manually created secrets](#prerequisites-manually-created-secrets).
+   Keep the name. `hand_created_secret_names` in `main.tf` grants the sync read
+   access to it, and `module.secret_provider_classes` reads it by the same name;
+   leave both as they are for a quick start. No registry credentials are needed:
+   the platform is installed by our deployment agent, which brings its own. More
+   detail in [Manually created secrets](#prerequisites-manually-created-secrets).
+
+   > **Installing the platform with `helm` yourself, without our deployment
+   > agent?** Then the cluster needs registry credentials of its own. Before
+   > stage 2, follow
+   > [Installing without the deployment agent](#installing-without-the-deployment-agent):
+   > three changes to `main.tf` and a second secret.
 
    **Stage 2 — Kubernetes resources** (secret sync, storage classes, ingress, KEDA):
    ```bash
@@ -358,7 +355,7 @@ The reference implementation use AWS Secrets Manager with the [AWS ASCP Provider
 The current infrastructure has secret creation "baked in" at different stages.
 
 This will:
-- [Create an IAM policy](https://github.com/ad-signalio/terraform-utils/blob/main/aws/tf-hosted-modules/tf-dt-eks/iam.tf) to allow access to specific secrets (`snicketlabs-docker-secret`, `snicketlabs-honeybadger-secret`, and secrets beginning with your chosen secret naming convention)
+- [Create an IAM policy](https://github.com/ad-signalio/terraform-utils/blob/main/aws/tf-hosted-modules/tf-dt-eks/iam.tf) to allow access to specific secrets (the hand-created ones named in `hand_created_secret_names`, and secrets beginning with your chosen secret naming convention)
 - Inject the [RDS config details](https://github.com/ad-signalio/terraform-utils/blob/main/aws/tf-hosted-modules/tf-dt-rds-pg/main.tf) into a secret in AWS Secrets Manager after creation
 - Create and inject [Owning User Credentials](https://github.com/ad-signalio/terraform-utils/blob/main/aws/tf-hosted-modules/tf-dt-application-secrets/main.tf) (the credentials you will log in to the product with). The user name will be the email you specify in the `owning_user_email` variable. Password will be auto generated and stored.
 - Create and inject [API secrets](https://github.com/ad-signalio/terraform-utils/blob/main/aws/tf-hosted-modules/tf-dt-application-secrets/main.tf) (necessary for the code to run) into a secret in AWS Secrets Manager after creation
@@ -379,24 +376,16 @@ See the [chart source and README](https://github.com/snicketlabs/helm-charts/tre
 
 ## Prerequisites: Manually created secrets 
 
-You **must** create two secrets in AWS Secrets Manager by hand, after the
-stage 1 apply and before stage 2. The [Quick Start](#quick-start) has the
-commands. Snicket Labs sends you the values securely.
+You **must** create the Honeybadger secret in AWS Secrets Manager by hand,
+after the stage 1 apply and before stage 2. The [Quick Start](#quick-start) has
+the command. Snicket Labs sends you the value securely.
 
-| Secret | Contents |
-|---|---|
-| `snicketlabs-docker-secret` | Pull credentials for `registry.snicketlabs.io`, as a complete `.dockerconfigjson` document: `{"auths":{"registry.snicketlabs.io":{"username":…,"password":…,"auth":…}}}`, where `auth` is base64 of `username:password` |
-| `snicketlabs-honeybadger-secret` | The Honeybadger API key as plain text, not JSON |
+| Secret | Contents | Needed |
+|---|---|---|
+| `snicketlabs-honeybadger-secret` | The Honeybadger API key as plain text, not JSON | Always, unless you turn error tracking off with `honeybadger_enabled = false` on `module.secret_provider_classes` |
+| `snicketlabs-docker-secret` | Pull credentials for `registry.snicketlabs.io`, as a complete `.dockerconfigjson` document | Only when installing without our deployment agent. See [Installing without the deployment agent](#installing-without-the-deployment-agent) |
 
-Create them in the region the cluster runs in. Check the docker secret has the
-right shape with:
-
-```bash
-aws secretsmanager get-secret-value --region "$AWS_REGION" \
-  --secret-id snicketlabs-docker-secret --query SecretString --output text | jq '.auths|keys'
-```
-
-which should print `["registry.snicketlabs.io"]`.
+Create them in the region the cluster runs in.
 
 If you use other names, change them in both places in `main.tf`:
 `hand_created_secret_names` on `module.eks`, which grants read access, and
@@ -405,8 +394,8 @@ If you use other names, change them in both places in `main.tf`:
 
 The secret sync turns these, and the secrets Terraform creates, into the
 Kubernetes Secrets the platform chart reads: `api-secrets`,
-`owning-user-credentials`, `postgres-credentials`, `dockerconfig` and
-`honeybadger-api-key`.
+`owning-user-credentials`, `postgres-credentials` and `honeybadger-api-key`,
+plus `dockerconfig` when `docker_enabled = true`.
 
 > **Applied an earlier version of this example?** It named these
 > `match-docker-secret` and `match-honeybadger-secret`, and synced into
@@ -417,6 +406,80 @@ Kubernetes Secrets the platform chart reads: `api-secrets`,
 > inputs (on `module.secret_provider_classes`) back to their `match-` values.
 > Either way, check that your platform chart values point at the Secret names
 > you end up with.
+
+### Installing without the deployment agent
+
+The example assumes our deployment agent installs the platform. The agent
+authenticates to `registry.snicketlabs.io` itself, so the example sets
+`docker_enabled = false` and creates no registry credentials. If you install the
+platform chart with `helm` yourself instead, the cluster needs them, and the
+secret sync can provide them as a Kubernetes Secret called `dockerconfig`. Do
+this before the stage 2 apply. If you have already run it, do it and apply
+again.
+
+1. **Get an access token.** Log in to `https://deploy.snicketlabs.io` with the
+   account we give you, and generate a token under **Settings → Access tokens**.
+   It is the registry password; the username is not checked.
+
+2. **Turn the docker secret back on in `main.tf`.** On `module.secret_provider_classes`:
+
+   ```hcl
+   docker_enabled     = true
+   docker_secret_name = "snicketlabs-docker-secret"
+   ```
+
+   and on `module.eks`, so the secret sync may read it:
+
+   ```hcl
+   hand_created_secret_names = ["snicketlabs-docker-secret", "snicketlabs-honeybadger-secret"]
+   ```
+
+   All three are needed. With the first but not the last, the sync is refused
+   access and stage 2 times out.
+
+3. **Create the secret** in the cluster's account and region (needs
+   [`jq`](https://jqlang.org/download/)). It holds a complete
+   `.dockerconfigjson` document for `registry.snicketlabs.io`:
+
+   ```bash
+   REG_USER=token   # not checked by the registry
+   read -rs -p "Access token: " REG_TOKEN; echo
+
+   aws secretsmanager create-secret --region "$AWS_REGION" \
+     --name snicketlabs-docker-secret \
+     --description "registry.snicketlabs.io pull credentials (dockerconfigjson)" \
+     --secret-string "$(jq -cn --arg u "$REG_USER" --arg p "$REG_TOKEN" \
+       '{auths:{"registry.snicketlabs.io":{username:$u,password:$p,auth:("\($u):\($p)"|@base64)}}}')"
+   ```
+
+   Check it; this should print `["registry.snicketlabs.io"]`:
+
+   ```bash
+   aws secretsmanager get-secret-value --region "$AWS_REGION" \
+     --secret-id snicketlabs-docker-secret --query SecretString --output text | jq '.auths|keys'
+   ```
+
+4. **Run the stage 2 apply.** The secret sync then creates `dockerconfig` in
+   the platform namespace:
+
+   ```bash
+   kubectl get secret dockerconfig -n snicketlabs
+   ```
+
+5. **Point the platform chart at it** in your values file:
+
+   ```yaml
+   imagePullSecrets:
+     - name: dockerconfig
+   ```
+
+   See [Image pull secrets](https://github.com/snicketlabs/helm-charts/blob/main/charts/platform/README.md#image-pull-secrets)
+   in the chart README, including the `helm registry login` you need before
+   pulling the chart.
+
+When the token is rotated, update the secret with
+`aws secretsmanager put-secret-value` using the same `--secret-string`, then
+restart the `secret-syncer` Deployment so the Kubernetes Secret picks it up.
 
 ## What this reference architecture does NOT include
 
