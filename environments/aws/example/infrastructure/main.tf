@@ -121,6 +121,11 @@ module "ingress_resources" {
   # changes. See "Upgrading from match-alb" in README-aws.md.
   # ingress_class_name = "match-alb"
 
+  # HTTPS. The module looks the certificate up in ACM by domain and puts it on
+  # the IngressClassParams; plan fails if no ISSUED certificate matches. Empty
+  # means HTTP only -- see the check below.
+  certificate_domain = var.certificate_domain
+
   # Who can reach Match. These default to a public deployment: an
   # internet-facing load balancer open to everyone. See "Load balancer exposure"
   # in README-aws.md before narrowing them.
@@ -141,6 +146,16 @@ check "snicket_labs_remote_lb_access_has_an_effect" {
       && contains(var.load_balancer_ip_ranges, "0.0.0.0/0")
     )
     error_message = "snicket_labs_remote_lb_access = false denies Snicket Labs nothing while load_balancer_ip_ranges allows 0.0.0.0/0: the load balancer is open to everyone. Narrow load_balancer_ip_ranges to your own networks, or set load_balancer_type = \"internal\"."
+  }
+}
+
+# Without a certificate the load balancer serves plain HTTP, and nothing fails
+# until someone opens the site. That is right when TLS ends before the load
+# balancer, so warn rather than fail.
+check "load_balancer_has_a_certificate" {
+  assert {
+    condition     = trimspace(var.certificate_domain) != ""
+    error_message = "certificate_domain is empty: the load balancer will serve HTTP only. That is fine if TLS ends before it (CloudFront, a CDN or your own proxy). Otherwise set certificate_domain to an ISSUED ACM certificate in this region, e.g. \"*.example.com\"."
   }
 }
 

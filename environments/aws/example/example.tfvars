@@ -49,7 +49,12 @@ snicket_labs_remote_lb_access = true
 
 # Network and Domain Configuration
 cidr            = "10.25.0.0/16"
-external_domain = "my-company.sbox.as-priv.net"
+external_domain = "app.example.com"
+
+# The ACM certificate for HTTPS: already ISSUED, in the region above, covering
+# external_domain. A wildcard works. Leave it empty only if TLS ends before the
+# load balancer (CloudFront, a CDN or your own proxy); plan then warns.
+certificate_domain = "*.example.com"
 
 # Customer/Company specific (you'll still be prompted for cust_id)
 # cust_id = "my-company"
