@@ -84,6 +84,12 @@ variable "external_domain" {
   }
 }
 
+variable "certificate_domain" {
+  description = "Domain of the ACM certificate the load balancer serves HTTPS with, e.g. \"*.example.com\" or the external_domain itself. It must already exist, be ISSUED, and be in this environment's region: an ALB can only use a certificate from its own region. A certificate issued elsewhere works once imported into ACM. Leave empty only when TLS ends before the load balancer (CloudFront, a CDN or your own proxy): the load balancer then serves HTTP only, and plan warns."
+  type        = string
+  default     = ""
+}
+
 variable "rds_instance_class" {
   description = "RDS instance class for the PostgreSQL database. See docs/deployment-sizing.md for the ladder."
   type        = string
