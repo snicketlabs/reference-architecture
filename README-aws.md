@@ -16,6 +16,7 @@ A Terraform-based reference architecture for deploying the Snicket Labs system o
 - [What this reference architecture does NOT include](#what-this-reference-architecture-does-not-include)
 - [Configuration](#configuration)
 - [Load balancer exposure](#load-balancer-exposure)
+- [Network policy enforcement](#network-policy-enforcement)
 - [Terraform State](./docs/terraform-state.md)
 - [Deployment Sizing Options](./docs/deployment-sizing.md)
 - [Event Driven Autoscaling (KEDA)](./docs/keda.md)
@@ -265,7 +266,7 @@ run it from; every path is relative to the root of the repository.
 
    **Stage 1 — AWS infrastructure** (EKS cluster, VPC, RDS, S3, IAM):
 
-   `create_compute_dependent_addons=false` holds back the metrics-server and aws-efs-csi-driver add-ons. Both are Deployments that Terraform waits on until they are healthy, and stage 2 creates them.
+   `create_compute_dependent_addons=false` holds back the metrics-server add-on. It is a Deployment that Terraform waits on until it is healthy, and stage 2 creates it.
 
    ```bash
    terraform init
@@ -307,7 +308,7 @@ run it from; every path is relative to the root of the repository.
    > [Installing without the deployment agent](#installing-without-the-deployment-agent):
    > three changes to `main.tf` and a second secret.
 
-   **Stage 2 — Kubernetes resources** (secret sync, storage classes, ingress, KEDA):
+   **Stage 2 — Kubernetes resources** (secret sync, storage classes, ingress, KEDA, network policy enforcement):
    ```bash
    terraform apply -var-file="your-company-name.tfvars"
    ```
@@ -598,7 +599,7 @@ If however an STMP service is required AWS SES can be used to provide SMTP crede
 | `admin_access_sso_permission_set_names` | Names of pre-existing SSO permission sets to grant EKS cluster admin access. See [EKS Admin Access](#eks-admin-access). | `[]` | `["infra", "developer"]` |
 | `kubernetes_version` | EKS control plane version. EKS upgrades one minor version at a time, so raise it one step per apply. | `1.36` | `1.35` |
 | `ascp_addon_version` | AWS Secrets Store CSI Driver Provider (ASCP) add-on version. Pinned, unlike the other add-ons. | `v3.1.3-eksbuild.1` | `v3.1.4-eksbuild.1` |
-| `create_compute_dependent_addons` | Create the metrics-server and aws-efs-csi-driver add-ons. Set to `false` only for the stage-1 apply; see [Quick Start](#quick-start). | `true` | `false` |
+| `create_compute_dependent_addons` | Create the metrics-server add-on. Set to `false` only for the stage-1 apply; see [Quick Start](#quick-start). | `true` | `false` |
 | **Load Balancer Exposure** |
 | `load_balancer_type` | Whether the load balancer faces the internet or only your VPC. See [Load balancer exposure](#load-balancer-exposure). | `internet-facing` | `internal` |
 | `load_balancer_ip_ranges` | CIDRs allowed to reach the load balancer. See [Load balancer exposure](#load-balancer-exposure). | `["0.0.0.0/0"]` | `["203.0.113.0/24"]` |
@@ -750,6 +751,50 @@ than letting you believe otherwise:
 
 Narrow `load_balancer_ip_ranges` to your own networks, or go `internal`, and the
 flag then means what it says.
+
+## Network policy enforcement
+
+Kubernetes NetworkPolicies limit which traffic a pod may send and receive. EKS
+Auto Mode accepts them but ignores them until a ConfigMap turns enforcement on.
+Until then, a policy is stored and has no effect.
+
+`module "network_policy"` creates that ConfigMap: `kube-system/amazon-vpc-cni`
+with `enable-network-policy-controller: "true"`, as described in the
+[AWS documentation](https://docs.aws.amazon.com/eks/latest/userguide/auto-net-pol.html).
+It is part of stage 2 and takes effect on the running nodes within about a
+minute. No nodes are replaced.
+
+What changes:
+
+- Pods that no NetworkPolicy selects are not affected. Their traffic is allowed,
+  as before.
+- Pods that a NetworkPolicy selects get only the traffic that policy allows.
+  This includes the optional Snicket Labs remote access chart, whose policy
+  limits its outbound traffic.
+
+### Turning on enforcement for an existing deployment
+
+Enforcement applies to every NetworkPolicy already in the cluster, including any
+that you or a third-party chart installed earlier. Policies that were being
+ignored start to block traffic.
+
+1. List the NetworkPolicies in the cluster:
+
+   ```bash
+   kubectl get networkpolicy -A
+   ```
+
+   If the list is empty, turning on enforcement changes nothing.
+2. For each policy listed, check that it allows the traffic its workload needs.
+3. Run the stage 2 apply:
+
+   ```bash
+   terraform apply -var-file="your-company-name.tfvars"
+   ```
+
+If a policy blocks traffic it should allow, delete that NetworkPolicy, or fix it
+and apply it again. To undo the whole change, remove `module "network_policy"`
+and apply. Terraform then deletes the ConfigMap.
 
 ---
 

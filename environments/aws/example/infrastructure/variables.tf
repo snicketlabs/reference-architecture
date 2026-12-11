@@ -217,7 +217,7 @@ variable "ascp_addon_version" {
 }
 
 variable "create_compute_dependent_addons" {
-  description = "Create the metrics-server and aws-efs-csi-driver EKS add-ons. Both are Deployments that Terraform waits on until they are healthy, so the stage-1 apply sets this to false and stage 2 creates them. Leave at true otherwise."
+  description = "Create the metrics-server EKS add-on. It is a Deployment that Terraform waits on until it is healthy, so the stage-1 apply sets this to false and stage 2 creates it. Leave at true otherwise."
   type        = bool
   default     = true
 }

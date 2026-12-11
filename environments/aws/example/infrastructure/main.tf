@@ -73,7 +73,7 @@ module "vpc" {
 }
 
 module "eks" {
-  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks/v1.0.23"
+  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks/v1.1.0"
 
   env_name           = module.label.env_name
   tags               = merge(module.label.tags, local.prm_tags)
@@ -157,6 +157,15 @@ check "load_balancer_has_a_certificate" {
     condition     = trimspace(var.certificate_domain) != ""
     error_message = "certificate_domain is empty: the load balancer will serve HTTP only. That is fine if TLS ends before it (CloudFront, a CDN or your own proxy). Otherwise set certificate_domain to an ISSUED ACM certificate in this region, e.g. \"*.example.com\"."
   }
+}
+
+# Turns on NetworkPolicy enforcement. EKS Auto Mode accepts NetworkPolicies but
+# ignores them until this is applied. Created in stage 2, with the other
+# Kubernetes resources. Enforcement also applies to any NetworkPolicy already in
+# the cluster: see "Network policy enforcement" in README-aws.md before applying
+# it to an existing deployment.
+module "network_policy" {
+  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks-network-policy/v1.0.0"
 }
 
 module "auto_mode_storage_class" {
