@@ -73,7 +73,7 @@ module "vpc" {
 }
 
 module "eks" {
-  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks/v1.1.0"
+  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks/v1.1.1"
 
   env_name           = module.label.env_name
   tags               = merge(module.label.tags, local.prm_tags)
@@ -88,9 +88,9 @@ module "eks" {
   # install, add "snicketlabs-docker-secret" here too.
   hand_created_secret_names = ["snicketlabs-honeybadger-secret"]
 
-  # False for the stage-1 apply only: these addons are Deployments terraform
-  # waits on, and they need compute to become healthy. See the Quick Start in
-  # README-aws.md.
+  # These addons are Deployments terraform waits on, so they need compute to
+  # become healthy. The built-in node pools provide it in the same apply, so
+  # leave this true.
   create_compute_dependent_addons = var.create_compute_dependent_addons
   subnets_in_az                   = tolist(local.subnets_in_az)
   vpc_id                          = module.vpc.vpc
@@ -112,8 +112,12 @@ module "eks" {
 }
 
 module "ingress_resources" {
-  source           = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-ingress-resources/v2.0.0"
-  eks_cluster_name = module.eks.eks_cluster_name
+  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-ingress-resources/v3.0.0"
+
+  # After the cluster's access entries, or the API refuses the IngressClass.
+  # Before v3.0.0 this module could not take a depends_on: environments still on
+  # v2.x pass eks_cluster_name instead and need a second apply.
+  depends_on = [module.eks]
 
   # The ingress class and load balancer group are named "snicketlabs-alb".
   # Deployments created before this module's v2.0.0 used "match-alb": keep that
@@ -160,16 +164,20 @@ check "load_balancer_has_a_certificate" {
 }
 
 # Turns on NetworkPolicy enforcement. EKS Auto Mode accepts NetworkPolicies but
-# ignores them until this is applied. Created in stage 2, with the other
-# Kubernetes resources. Enforcement also applies to any NetworkPolicy already in
+# ignores them until this is applied. Created once the cluster is up, with the
+# other Kubernetes resources. Enforcement also applies to any NetworkPolicy already in
 # the cluster: see "Network policy enforcement" in README-aws.md before applying
 # it to an existing deployment.
 module "network_policy" {
   source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks-network-policy/v1.0.0"
+
+  depends_on = [module.eks]
 }
 
 module "auto_mode_storage_class" {
   source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-auto-mode-efs-storage-class/v1.0.3"
+
+  depends_on = [module.eks]
 }
 
 module "iam_role_for_service_account" {
@@ -223,9 +231,12 @@ module "application-secrets" {
 }
 
 module "secret_provider_classes" {
-  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks-secret-provider-classes/v1.0.6"
+  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-eks-secret-provider-classes/v1.0.7"
 
-  depends_on = [module.eks]
+  # The secret sync mounts these secrets, and the RDS one has no value until
+  # the database is available. Installed any earlier, it waits past Helm's
+  # timeout.
+  depends_on = [module.eks, module.rds-postgres, module.application-secrets]
   enabled    = true
 
   # Owns the application namespace, so keda's create_match_namespace is false:
@@ -261,9 +272,11 @@ module "secret_provider_classes" {
 }
 
 module "keda" {
-  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=generic/tf-hosted-modules/tf-dt-keda/v1.0.6"
+  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=generic/tf-hosted-modules/tf-dt-keda/v1.0.7"
 
-  depends_on              = [module.eks]
+  # secret_provider_classes creates the application namespace KEDA installs
+  # into (create_match_namespace = false below).
+  depends_on              = [module.eks, module.secret_provider_classes]
   enabled                 = var.install_helm_charts
   install_crds_separately = false
   create_match_namespace  = false

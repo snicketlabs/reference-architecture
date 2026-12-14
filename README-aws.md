@@ -179,7 +179,8 @@ run it from; every path is relative to the root of the repository.
 
 - Create a state bucket (`initial-state/aws/`) — once per account
 - Create your environment directory (`environments/aws/your-company-name/infrastructure/`)
-- Apply it in **two stages**: AWS infrastructure first, then the Kubernetes resources
+- Create the Honeybadger secret
+- Apply it: one `terraform apply` creates the AWS infrastructure and the Kubernetes resources in it
 - Read the outputs and send them to us
 
 1. **Clone the repository**
@@ -252,40 +253,14 @@ run it from; every path is relative to the root of the repository.
    }
    ```
 
-6. **Initialize and deploy**
+6. **Create the Honeybadger secret**
 
-   > **This is a two-stage apply.** A single `terraform apply` on a new
-   > environment fails. This architecture manages both AWS resources and
-   > Kubernetes resources (storage classes, ingress, KEDA) in a single Terraform
-   > configuration, and the Kubernetes provider cannot authenticate until the EKS
-   > cluster exists. Stage 1 creates the cluster; stage 2 creates everything
-   > inside it. Later applies, once both stages have run, are a single
-   > `terraform apply -var-file="your-company-name.tfvars"`.
-
-   Run all of this from `environments/aws/your-company-name/infrastructure/`.
-
-   **Stage 1 — AWS infrastructure** (EKS cluster, VPC, RDS, S3, IAM):
-
-   `create_compute_dependent_addons=false` holds back the metrics-server add-on. It is a Deployment that Terraform waits on until it is healthy, and stage 2 creates it.
-
-   ```bash
-   terraform init
-   terraform apply -var-file="your-company-name.tfvars" \
-     -var create_compute_dependent_addons=false \
-     -target=module.vpc \
-     -target=module.eks \
-     -target=module.iam_role_for_service_account \
-     -target=module.rds-postgres \
-     -target=module.s3-active-storage \
-     -target=module.application-secrets
-   ```
-
-   **Between the stages — create the Honeybadger secret.** Stage 2 installs the
-   secret sync, which waits for `snicketlabs-honeybadger-secret` to exist in AWS
-   Secrets Manager. If it is missing, the sync pod never starts and stage 2 fails
-   after about ten minutes with `timed out waiting for the condition`. We send
-   you the Honeybadger API key securely; create the secret now, in the same
-   account and region as the cluster:
+   The apply installs a secret sync, which waits for
+   `snicketlabs-honeybadger-secret` to exist in AWS Secrets Manager. If it is
+   missing, the sync pod never starts and the apply fails after about ten
+   minutes with `timed out waiting for the condition`. We send you the
+   Honeybadger API key securely; create the secret before you apply, in the
+   account and region the cluster will run in:
 
    ```bash
    read -rs -p "Honeybadger API key: " HB_API_KEY; echo
@@ -304,17 +279,29 @@ run it from; every path is relative to the root of the repository.
 
    > **Installing the platform with `helm` yourself, without our deployment
    > agent?** Then the cluster needs registry credentials of its own. Before
-   > stage 2, follow
+   > the apply, follow
    > [Installing without the deployment agent](#installing-without-the-deployment-agent):
    > three changes to `main.tf` and a second secret.
 
-   **Stage 2 — Kubernetes resources** (secret sync, storage classes, ingress, KEDA, network policy enforcement):
+7. **Initialize and deploy**
+
+   Run this from `environments/aws/your-company-name/infrastructure/`:
+
    ```bash
+   terraform init
    terraform apply -var-file="your-company-name.tfvars"
    ```
 
-   Terraform reaches the cluster with its own credentials, so neither stage needs
-   a kubeconfig. To use `kubectl` yourself afterwards, add the cluster to your
+   One apply creates the AWS infrastructure (VPC, EKS cluster, RDS, S3, IAM),
+   then the Kubernetes resources inside the cluster (secret sync, storage
+   classes, ingress, KEDA, network policy enforcement). On a new environment it
+   takes about 40 minutes. Later changes use the same command.
+
+   If the apply stops with an error on a Kubernetes resource, fix the cause and
+   run it again. It carries on from where it stopped.
+
+   Terraform reaches the cluster with its own credentials, so the apply needs no
+   kubeconfig. To use `kubectl` yourself afterwards, add the cluster to your
    kubeconfig. The cluster name is in the Terraform outputs (this also uses `jq`;
    without it, look for `cluster_name` in `terraform output eks_cluster_details`):
    ```bash
@@ -323,7 +310,7 @@ run it from; every path is relative to the root of the repository.
    kubectl get nodes
    ```
 
-7. **Read the outputs**
+8. **Read the outputs**
 
    The outputs hold the names and endpoints the platform is installed against.
    Run these from the same directory:
@@ -419,8 +406,7 @@ See the [chart source and README](https://github.com/snicketlabs/helm-charts/tre
 ## Prerequisites: Manually created secrets 
 
 You **must** create the Honeybadger secret in AWS Secrets Manager by hand,
-after the stage 1 apply and before stage 2. The [Quick Start](#quick-start) has
-the command. Snicket Labs sends you the value securely.
+before the first apply. The [Quick Start](#quick-start) has the command. Snicket Labs sends you the value securely.
 
 | Secret | Contents | Needed |
 |---|---|---|
@@ -456,7 +442,7 @@ authenticates to `registry.snicketlabs.io` itself, so the example sets
 `docker_enabled = false` and creates no registry credentials. If you install the
 platform chart with `helm` yourself instead, the cluster needs them, and the
 secret sync can provide them as a Kubernetes Secret called `dockerconfig`. Do
-this before the stage 2 apply. If you have already run it, do it and apply
+this before the first apply. If you have already applied, do it and apply
 again.
 
 1. **Get an access token.** Log in to `https://deploy.snicketlabs.io` with the
@@ -477,7 +463,7 @@ again.
    ```
 
    All three are needed. With the first but not the last, the sync is refused
-   access and stage 2 times out.
+   access and the apply times out.
 
 3. **Create the secret** in the cluster's account and region (needs
    [`jq`](https://jqlang.org/download/)). It holds a complete
@@ -501,7 +487,7 @@ again.
      --secret-id snicketlabs-docker-secret --query SecretString --output text | jq '.auths|keys'
    ```
 
-4. **Run the stage 2 apply.** The secret sync then creates `dockerconfig` in
+4. **Run the apply.** The secret sync then creates `dockerconfig` in
    the platform namespace:
 
    ```bash
@@ -599,7 +585,7 @@ If however an STMP service is required AWS SES can be used to provide SMTP crede
 | `admin_access_sso_permission_set_names` | Names of pre-existing SSO permission sets to grant EKS cluster admin access. See [EKS Admin Access](#eks-admin-access). | `[]` | `["infra", "developer"]` |
 | `kubernetes_version` | EKS control plane version. EKS upgrades one minor version at a time, so raise it one step per apply. | `1.36` | `1.35` |
 | `ascp_addon_version` | AWS Secrets Store CSI Driver Provider (ASCP) add-on version. Pinned, unlike the other add-ons. | `v3.1.3-eksbuild.1` | `v3.1.4-eksbuild.1` |
-| `create_compute_dependent_addons` | Create the metrics-server add-on. Set to `false` only for the stage-1 apply; see [Quick Start](#quick-start). | `true` | `false` |
+| `create_compute_dependent_addons` | Create the metrics-server add-on. Leave at `true`: the cluster's built-in node pools give it somewhere to run in the same apply. | `true` | `false` |
 | **Load Balancer Exposure** |
 | `load_balancer_type` | Whether the load balancer faces the internet or only your VPC. See [Load balancer exposure](#load-balancer-exposure). | `internet-facing` | `internal` |
 | `load_balancer_ip_ranges` | CIDRs allowed to reach the load balancer. See [Load balancer exposure](#load-balancer-exposure). | `["0.0.0.0/0"]` | `["203.0.113.0/24"]` |
@@ -618,7 +604,7 @@ Two variables control which AWS identities are granted `AmazonEKSClusterAdminPol
 
 **These roles and permission sets must already exist in your AWS account.** This reference architecture does not create them — it only grants them EKS cluster admin access. You are responsible for creating them via your own Terraform, the AWS console, or other IAM tooling.
 
-> **Important:** If neither variable is set, no EKS admin access entries are configured and you will have no `kubectl` access to the cluster. The first `terraform apply` (Stage 1 — AWS infrastructure) will succeed, but without working `kubectl` credentials the second apply (Stage 2 — Kubernetes resources) will fail. You must populate at least one of these variables before running Stage 2.
+> **Important:** If neither variable is set, no EKS admin access entries are configured and you will have no `kubectl` access to the cluster. Terraform has none either: the apply creates the AWS infrastructure, then fails on the first Kubernetes resource. Populate at least one of these variables, covering the identity you run Terraform as, before you apply.
 
 ```hcl
 # Grant access to an IAM role (must already exist in your AWS account)
@@ -691,6 +677,14 @@ ingress_class_name = "match-alb"
 
 The `ingress_class_name` output, and the chart's `ingress.className`, follow it.
 
+### Existing deployments: keep the ingress module on v2
+
+From v3.0.0 the ingress module installs the `IngressClassParams` with Helm, so a
+new deployment needs only one apply. Helm will not take over the object an
+earlier version created. If your deployment already exists, keep
+`module "ingress_resources"` on the version it has, with
+`eks_cluster_name = module.eks.eks_cluster_name` and no `depends_on`.
+
 ### Restricting access to your own networks
 
 ```hcl
@@ -761,8 +755,8 @@ Until then, a policy is stored and has no effect.
 `module "network_policy"` creates that ConfigMap: `kube-system/amazon-vpc-cni`
 with `enable-network-policy-controller: "true"`, as described in the
 [AWS documentation](https://docs.aws.amazon.com/eks/latest/userguide/auto-net-pol.html).
-It is part of stage 2 and takes effect on the running nodes within about a
-minute. No nodes are replaced.
+Terraform creates it once the cluster is up, and it takes effect on the running
+nodes within about a minute. No nodes are replaced.
 
 What changes:
 
@@ -786,7 +780,7 @@ ignored start to block traffic.
 
    If the list is empty, turning on enforcement changes nothing.
 2. For each policy listed, check that it allows the traffic its workload needs.
-3. Run the stage 2 apply:
+3. Run the apply:
 
    ```bash
    terraform apply -var-file="your-company-name.tfvars"
