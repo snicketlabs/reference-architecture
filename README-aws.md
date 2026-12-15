@@ -181,7 +181,7 @@ run it from; every path is relative to the root of the repository.
 - Create your environment directory (`environments/aws/your-company-name/infrastructure/`)
 - Create the Honeybadger secret
 - Apply it: one `terraform apply` creates the AWS infrastructure and the Kubernetes resources in it
-- Read the outputs and send them to us
+- Read the outputs: send them to us, or use them to create the deployment yourself
 
 1. **Clone the repository**
    ```bash
@@ -318,12 +318,15 @@ run it from; every path is relative to the root of the repository.
    ```bash
    terraform output                                   # list every output
    terraform output active_storage_bucket_name        # read one
-   terraform output -json > platform-outputs.json     # everything, as a file to send us
+   terraform output -json > platform-outputs.json     # everything, as a file
    ```
 
    `platform-outputs.json` contains names, endpoints and identifiers, not
-   secrets, and is what we ask for to prepare your installation. See
-   [Assisted self-managed deployment](https://portal.snicketlabs.io/docs/platform/distr).
+   secrets. If we are creating your deployment, send it to us. We then share the
+   install command with you. If you are creating it yourself, use the outputs to
+   fill in your configuration. See
+   [Assisted self-managed deployment](https://portal.snicketlabs.io/docs/platform/distr)
+   for both.
    Plain `terraform output` shows `database_username` as `<sensitive>`; the
    `-json` form includes it.
 
