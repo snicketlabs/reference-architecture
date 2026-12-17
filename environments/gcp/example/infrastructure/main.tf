@@ -125,7 +125,7 @@ module "workload_identity" {
 
 
 module "application_secrets" {
-  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=gcp/tf-hosted-modules/tf-dt-application-secrets/v1.0.0"
+  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=gcp/tf-hosted-modules/tf-dt-application-secrets/v2.0.1"
 
   project_id = var.gcp_project_id
   env_name   = var.env_id
