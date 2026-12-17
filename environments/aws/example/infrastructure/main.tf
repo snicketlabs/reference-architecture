@@ -111,6 +111,34 @@ module "eks" {
 
 }
 
+# Monitoring (Prometheus, metrics-server, kube-state-metrics) runs on the
+# built-in node pools, which use the cluster primary security group. Nodes from
+# a custom NodeClass that selects the node security group (eks_cluster_node_sg)
+# only admit the kubelet from the cluster API, so scrapes of their kubelet
+# (cAdvisor, `kubectl top`) and node-exporter time out without these rules.
+#
+# Rules rather than adding the cluster group to such a NodeClass: changing a
+# NodeClass drifts every node on it, and Karpenter replaces them.
+resource "aws_vpc_security_group_ingress_rule" "node_kubelet_from_cluster" {
+  security_group_id            = module.eks.eks_cluster_node_sg
+  referenced_security_group_id = module.eks.cluster_primary_security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 10250
+  to_port                      = 10250
+  description                  = "Kubelet from in-cluster monitoring on the built-in pools"
+  tags                         = merge(module.label.tags, local.prm_tags)
+}
+
+resource "aws_vpc_security_group_ingress_rule" "node_exporter_from_cluster" {
+  security_group_id            = module.eks.eks_cluster_node_sg
+  referenced_security_group_id = module.eks.cluster_primary_security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 9100
+  to_port                      = 9100
+  description                  = "node-exporter from Prometheus on the built-in pools"
+  tags                         = merge(module.label.tags, local.prm_tags)
+}
+
 module "ingress_resources" {
   source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-ingress-resources/v3.0.0"
 
@@ -223,7 +251,7 @@ module "s3-active-storage" {
 }
 
 module "application-secrets" {
-  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-application-secrets/v1.0.4"
+  source = "git::https://github.com/ad-signalio/terraform-utils.git?ref=aws/tf-hosted-modules/tf-dt-application-secrets/v2.0.1"
 
   env_name                 = module.label.env_name
   tags                     = merge(module.label.tags, local.prm_tags)
